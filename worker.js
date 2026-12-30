@@ -50,7 +50,7 @@ function pageNumber(value) {
   return Number.isFinite(n) ? Math.max(1, Math.min(500, Math.floor(n))) : 1;
 }
 
-function safeSort(value, type) {
+function filterParams(url, type) {\n  const params = {};\n  const genre = url.searchParams.get("genre");\n  const year = url.searchParams.get("year");\n  if (genre && /^\\d+$/.test(genre)) params.with_genres = genre;\n  if (year && /^\\d{4}$/.test(year)) params[type === "tv" ? "first_air_date_year" : "primary_release_year"] = year;\n  return params;\n}\n\nfunction safeSort(value, type) {
   const allowed = [
     "popularity.desc", "vote_average.desc",
     "primary_release_date.desc", "primary_release_date.asc",
