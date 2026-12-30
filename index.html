@@ -103,6 +103,7 @@ let searchTimer;search.oninput=()=>{clearTimeout(searchTimer);searchTimer=setTim
 async function initFilters(){try{const r=await fetch(API+"/genres?type=movie");if(r.ok){const d=await r.json();genreFilter.innerHTML='<option value="">All genres</option>'+(d.genres||[]).map(g=>'<option value="'+g.id+'">'+safe(g.name)+'</option>').join("");}}catch(e){console.warn("Genre list unavailable",e);}const y=new Date().getFullYear();yearFilter.innerHTML='<option value="">All years</option>'+Array.from({length:80},(_,i)=>y-i).map(v=>'<option value="'+v+'">'+v+'</option>').join("");}
 document.getElementById("loadMore").onclick=()=>{if(page<totalPages&&!loading){page++;load(false);}};
 document.getElementById("backToCatalogue").onclick=()=>{location.hash="movies";};
+document.getElementById("detailDownloadJump").addEventListener("click",e=>{e.preventDefault();document.getElementById("downloadOptions").scrollIntoView({behavior:"smooth",block:"start"});});
 document.getElementById("year").textContent=new Date().getFullYear();
 window.addEventListener("hashchange",route);
 initFilters();
