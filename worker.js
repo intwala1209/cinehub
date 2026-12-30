@@ -6,7 +6,6 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type"
 };
 
-// Add IDs only after confirming a Hindi audio track from a reliable source.
 const SOUTH_HINDI_DUBBED_IDS = [
   281957, 579974, 587412, 690957, 939243, 897087, 786892, 949229, 937278
 ];
@@ -31,15 +30,10 @@ async function tmdb(path, env, params = {}) {
   if (!env.TMDB_API_READ_ACCESS_TOKEN) throw new Error("TMDB API token is not configured.");
   const url = new URL(TMDB_BASE + path);
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.set(key, String(value));
-    }
+    if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   }
   const response = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${env.TMDB_API_READ_ACCESS_TOKEN}`,
-      accept: "application/json"
-    }
+    headers: { Authorization: `Bearer ${env.TMDB_API_READ_ACCESS_TOKEN}`, accept: "application/json" }
   });
   if (!response.ok) throw new Error(`TMDB request failed: ${response.status}`);
   return response.json();
@@ -50,15 +44,25 @@ function pageNumber(value) {
   return Number.isFinite(n) ? Math.max(1, Math.min(500, Math.floor(n))) : 1;
 }
 
-function filterParams(url, type) {\n  const params = {};\n  const genre = url.searchParams.get("genre");\n  const year = url.searchParams.get("year");\n  if (genre && /^\\d+$/.test(genre)) params.with_genres = genre;\n  if (year && /^\\d{4}$/.test(year)) params[type === "tv" ? "first_air_date_year" : "primary_release_year"] = year;\n  return params;\n}\n\nfunction safeSort(value, type) {
+function filterParams(url, type) {
+  const params = {};
+  const genre = url.searchParams.get("genre");
+  const year = url.searchParams.get("year");
+  if (genre && /^\d+$/.test(genre)) params.with_genres = genre;
+  if (year && /^\d{4}$/.test(year)) {
+    params[type === "tv" ? "first_air_date_year" : "primary_release_year"] = year;
+  }
+  return params;
+}
+
+function safeSort(value) {
   const allowed = [
     "popularity.desc", "vote_average.desc",
     "primary_release_date.desc", "primary_release_date.asc",
     "first_air_date.desc", "first_air_date.asc",
     "original_title.asc", "original_name.asc"
   ];
-  if (allowed.includes(value)) return value;
-  return "popularity.desc";
+  return allowed.includes(value) ? value : "popularity.desc";
 }
 
 async function catalogue(url, env) {
@@ -66,9 +70,10 @@ async function catalogue(url, env) {
   const category = url.searchParams.get("category") === "bollywood" ? "bollywood" : "hollywood";
   return tmdb(`/discover/${type}`, env, {
     page: pageNumber(url.searchParams.get("page")),
-    sort_by: safeSort(url.searchParams.get("sort"), type),
+    sort_by: safeSort(url.searchParams.get("sort")),
     with_original_language: category === "bollywood" ? "hi" : "en",
-    include_adult: "false"
+    include_adult: "false",
+    ...filterParams(url, type)
   });
 }
 
@@ -78,16 +83,14 @@ async function regional(url, env) {
   if (!languages && category !== "international") {
     return { page: 1, results: [], total_pages: 0, total_results: 0 };
   }
-  const page = pageNumber(url.searchParams.get("page"));
-  const sort = safeSort(url.searchParams.get("sort"), "movie");
-  const params = {
-    page,
-    sort_by: sort,
+  return tmdb("/discover/movie", env, {
+    page: pageNumber(url.searchParams.get("page")),
+    sort_by: safeSort(url.searchParams.get("sort")),
     include_adult: "false",
     with_original_language: languages ? languages.join("|") : undefined,
-    without_original_language: category === "international" ? "en|hi|ta|te|ml|kn|gu|pa|mr|bho|ko" : undefined
-  };
-  return tmdb("/discover/movie", env, params);
+    without_original_language: category === "international" ? "en|hi|ta|te|ml|kn|gu|pa|mr|bho|ko" : undefined,
+    ...filterParams(url, "movie")
+  });
 }
 
 async function southHindiDubbed(url, env) {
@@ -101,6 +104,10 @@ async function southHindiDubbed(url, env) {
     }
   }));
   let movies = found.filter(Boolean);
+  const genre = url.searchParams.get("genre");
+  const year = url.searchParams.get("year");
+  if (genre && /^\d+$/.test(genre)) movies = movies.filter(m => (m.genres || []).some(g => g.id === Number(genre)));
+  if (year && /^\d{4}$/.test(year)) movies = movies.filter(m => (m.release_date || "").startsWith(year));
   if (sort === "newest") movies.sort((a, b) => (b.release_date || "").localeCompare(a.release_date || ""));
   else if (sort === "oldest") movies.sort((a, b) => (a.release_date || "").localeCompare(b.release_date || ""));
   else if (sort === "rating") movies.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0));
@@ -114,26 +121,44 @@ async function southHindiDubbed(url, env) {
   };
 }
 
+async function searchTitles(url, env) {
+  const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
+  const query = (url.searchParams.get("query") || "").trim();
+  if (!query) return { page: 1, results: [], total_pages: 0, total_results: 0 };
+  const data = await tmdb(`/search/${type}`, env, {
+    query, page: pageNumber(url.searchParams.get("page")), include_adult: "false"
+  });
+  const catalog = url.searchParams.get("catalog") || "";
+  const languageMap = {
+    "hollywood-movies": ["en"], "hollywood-tv": ["en"],
+    "bollywood-movies": ["hi"], "bollywood-tv": ["hi"],
+    "south-original": ["ta", "te", "ml", "kn"],
+    gujarati: ["gu"], punjabi: ["pa"], marathi: ["mr"],
+    bhojpuri: ["bho"], korean: ["ko"]
+  };
+  const allowed = languageMap[catalog];
+  if (allowed) data.results = (data.results || []).filter(item => allowed.includes(item.original_language));
+  const genre = url.searchParams.get("genre");
+  const year = url.searchParams.get("year");
+  if (genre && /^\d+$/.test(genre)) data.results = (data.results || []).filter(item => (item.genre_ids || []).includes(Number(genre)));
+  if (year && /^\d{4}$/.test(year)) {
+    const dateKey = type === "tv" ? "first_air_date" : "release_date";
+    data.results = (data.results || []).filter(item => (item[dateKey] || "").startsWith(year));
+  }
+  return data;
+}
+
 async function handle(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
   if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   try {
-    if (path === "/health") {
-      return json({ status: "ok", service: "CineHub API", tmdbConfigured: !!env.TMDB_API_READ_ACCESS_TOKEN });
-    }
+    if (path === "/health") return json({ status: "ok", service: "CineHub API", tmdbConfigured: !!env.TMDB_API_READ_ACCESS_TOKEN });
     if (path === "/catalog") return json(await catalogue(url, env));
     if (path === "/regional") return json(await regional(url, env));
     if (path === "/south-hindi-dubbed") return json(await southHindiDubbed(url, env));
-    if (path === "/search") {
-      const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
-      const query = (url.searchParams.get("query") || "").trim();
-      if (!query) return json({ page: 1, results: [], total_pages: 0, total_results: 0 });
-      return json(await tmdb(`/search/${type}`, env, {
-        query, page: pageNumber(url.searchParams.get("page")), include_adult: "false"
-      }));
-    }
+    if (path === "/search") return json(await searchTitles(url, env));
     if (path === "/genres") {
       const type = url.searchParams.get("type") === "tv" ? "tv" : "movie";
       return json(await tmdb(`/genre/${type}/list`, env, { language: "en" }));
