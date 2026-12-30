@@ -164,9 +164,9 @@ async function handle(request, env) {
       return json(await tmdb(`/genre/${type}/list`, env, { language: "en" }));
     }
     const movie = path.match(/^\/movie\/(\d+)$/);
-    if (movie) return json(await tmdb(`/movie/${movie[1]}`, env, { language: "en-US" }));
+    if (movie) return json(await tmdb(`/movie/${movie[1]}`, env, { language: "en-US", append_to_response: "images", include_image_language: "en,null" }));
     const tv = path.match(/^\/tv\/(\d+)$/);
-    if (tv) return json(await tmdb(`/tv/${tv[1]}`, env, { language: "en-US" }));
+    if (tv) return json(await tmdb(`/tv/${tv[1]}`, env, { language: "en-US", append_to_response: "images", include_image_language: "en,null" }));
     return json({ error: "Endpoint not found." }, 404);
   } catch (error) {
     return json({ error: "CineHub API request failed.", message: error.message }, 500);
